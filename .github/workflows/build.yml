@@ -19,6 +19,16 @@ jobs:
       - name: Build
         run: msbuild MT3CardTools.sln -restore -p:Configuration=Release
 
+      # GitHub zips the artifact automatically; download it from the run summary page.
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: MT3CardTools-Release
+          path: |
+            MT3CardTools/bin/Release/MT3CardTools.exe
+            MT3CardTools/bin/Release/MT3CardTools.exe.config
+          if-no-files-found: error
+
       # Don't rebuild: `dotnet test` would try to build the WinForms project itself.
       - name: Test
         run: dotnet test MT3CardTools.Tests/MT3CardTools.Tests.csproj --configuration Release --no-build
