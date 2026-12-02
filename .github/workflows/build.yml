@@ -19,11 +19,24 @@ jobs:
       - name: Build
         run: msbuild MT3CardTools.sln -restore -p:Configuration=Release
 
+      # Unique, sortable artifact name: MT3CardTools-<yyyyMMdd-HHmmss>-<commit>.
+      # Time is Western Indonesia Time (UTC+7); change the time zone id below if you prefer another.
+      - name: Build stamp
+        id: stamp
+        shell: pwsh
+        run: |
+          $tz = [TimeZoneInfo]::FindSystemTimeZoneById('SE Asia Standard Time')
+          $now = [TimeZoneInfo]::ConvertTimeFromUtc([DateTime]::UtcNow, $tz)
+          $sha = $env:GITHUB_SHA.Substring(0, 7)
+          $name = "MT3CardTools-{0:yyyyMMdd-HHmmss}-{1}" -f $now, $sha
+          "name=$name" >> $env:GITHUB_OUTPUT
+          Write-Host "Artifact name: $name"
+
       # GitHub zips the artifact automatically; download it from the run summary page.
       - name: Upload build
         uses: actions/upload-artifact@v4
         with:
-          name: MT3CardTools-Release
+          name: ${{ steps.stamp.outputs.name }}
           path: |
             MT3CardTools/bin/Release/MT3CardTools.exe
             MT3CardTools/bin/Release/MT3CardTools.exe.config
