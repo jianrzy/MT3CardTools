@@ -33,8 +33,32 @@ namespace MT3CardTools.Src.GameTools
             }
         }
 
+        /// <summary>
+        /// Reads the key block from a user supplied offset, for game builds whose hash is not in the known list.
+        /// Caller should verify the result by opening a known-good card (see Card.HasCorrectMac).
+        /// </summary>
+        public Keys GetKeysAt(long offset, bool hasPad)
+        {
+            var needed = 128 + 112 + 16 + (hasPad ? 4096 : 0);
+            if (_br == null || offset < 0 || offset + needed > _br.BaseStream.Length)
+                return null;
+            _br.BaseStream.Position = offset;
+            return new Keys
+            {
+                MacKeyTable = _br.ReadBytes(128),
+                Data2KeyTable = _br.ReadBytes(112),
+                Data1Key = _br.ReadBytes(16).Take(8).ToArray(),
+                PadKeyTable = hasPad ? _br.ReadBytes(4096) : new byte[0]
+            };
+        }
+
         public Keys GetKeys()
         {
+            if (_br == null)
+            {
+                Log.Error("GetKeys: Game file could not be opened");
+                return null;
+            }
             if (_br.BaseStream.Length < 256)
             {
                 Log.Error($"GetKeys: Length of file <256 bytes");
@@ -80,14 +104,21 @@ namespace MT3CardTools.Src.GameTools
                     Log.Error($"GetKeys: Unknown hash {hash}");
                     return null;
             }
+            var needed = 128 + 112 + 16 + (hasPad ? 4096 : 0);
+            if (baseAddress + needed > _br.BaseStream.Length)
+            {
+                Log.Error($"GetKeys: File is too short ({_br.BaseStream.Length} bytes) for key data at 0x{baseAddress:X}");
+                return null;
+            }
             _br.BaseStream.Position = baseAddress;
-            return new Keys
+            var keys = new Keys
             {
                 MacKeyTable = _br.ReadBytes(128),
                 Data2KeyTable = _br.ReadBytes(112),
                 Data1Key = _br.ReadBytes(16).Take(8).ToArray(),
                 PadKeyTable = hasPad ? _br.ReadBytes(4096) : new byte[0]
             };
+            return keys;
         }
 
     //    return new Keys
@@ -100,8 +131,8 @@ namespace MT3CardTools.Src.GameTools
 
     public void Close()
         {
-            _br.Close();
-            BaseStream.Close();
+            _br?.Close();
+            BaseStream?.Close();
         }
 
         public void Dispose()

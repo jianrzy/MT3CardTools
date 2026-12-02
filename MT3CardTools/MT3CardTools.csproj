@@ -71,6 +71,8 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Src\CardTools\Card.cs" />
+    <Compile Include="Src\CardTools\CardDiff.cs" />
+    <Compile Include="Src\Cli.cs" />
     <Compile Include="Src\CardTools\CardFile.cs" />
     <Compile Include="Src\CardTools\Data\Cars_v337.cs" />
     <Compile Include="Src\CardTools\Data\Cars_v363.cs" />
@@ -112,12 +114,6 @@
     </Compile>
     <Compile Include="Src\Forms\frmAbout.Designer.cs">
       <DependentUpon>frmAbout.cs</DependentUpon>
-    </Compile>
-    <Compile Include="Src\Forms\frmCardFileConverter.cs">
-      <SubType>Form</SubType>
-    </Compile>
-    <Compile Include="Src\Forms\frmCardFileConverter.Designer.cs">
-      <DependentUpon>frmCardFileConverter.cs</DependentUpon>
     </Compile>
     <Compile Include="Src\Forms\frmCardGenerator.cs">
       <SubType>Form</SubType>
@@ -221,9 +217,6 @@
     </EmbeddedResource>
     <EmbeddedResource Include="Src\Forms\frmAbout.resx">
       <DependentUpon>frmAbout.cs</DependentUpon>
-    </EmbeddedResource>
-    <EmbeddedResource Include="Src\Forms\frmCardFileConverter.resx">
-      <DependentUpon>frmCardFileConverter.cs</DependentUpon>
     </EmbeddedResource>
     <EmbeddedResource Include="Src\Forms\frmCardGenerator.resx">
       <DependentUpon>frmCardGenerator.cs</DependentUpon>

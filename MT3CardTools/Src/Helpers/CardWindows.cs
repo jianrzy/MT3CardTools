@@ -38,28 +38,19 @@ namespace MT3CardTools.Src.Helpers
                 Msg.Error("Either the card file doesnt exist, or is in use. Please close any applications with this card open.");
                 return null;
             }
-            switch (version)
+            switch (Card.GetFamily(version))
             {
-                case Card.EVersion.v337_EXP:
-                case Card.EVersion.v337_EXP_LOC_TEST:
-                case Card.EVersion.v337_JPN:
-                case Card.EVersion.v337_JPN_LOC_TEST:
+                case Card.ECardFamily.V337:
                     frm = new frmCard_v337(fileName);
                     break;
-                case Card.EVersion.v363_EXP:
-                case Card.EVersion.v363_JPN:
-                case Card.EVersion.v363_EXP_LOC_TEST_A:
-                case Card.EVersion.v363_JPN_LOC_TEST_A:
-                case Card.EVersion.v363_EXP_LOC_TEST_B:
-                case Card.EVersion.v363_JPN_LOC_TEST_B:
+                case Card.ECardFamily.V363:
                     frm = new frmCard_v363(fileName);
                     break;
-                case Card.EVersion.v386_EXP:
-                case Card.EVersion.v386_JPN:
+                case Card.ECardFamily.V386:
                     frm = new frmCard_v386(fileName);
                     break;
                 default:
-                    Msg.Error($"Unsupported card type {((ushort)version).ToString("X2")}!");
+                    Msg.Error($"Unsupported card type {((ushort)version).ToString("X4")}!");
                     return null;
             }
             return frm;

@@ -38,47 +38,25 @@ namespace MT3CardTools.Src.CardTools.ReaderNew
                 Arg0 = arg0,
                 Arg1 = arg1
             };
-            await Port.WriteDataAsync(req.Serialize());
+            await Port.WriteDataAsync(req.Serialize(), _cancelToken);
             await ReadAckWriteEnq();
-            while (true)
-            {
-                var res = GetObject<Init.Response>(await Port.ReadDataAsync());
-                if (res.S != ReaderConstants.ES.ExecutingCommand)
-                    return res;
-                await Port.WriteEnqAsync();
-            }
+            return await AwaitResponse<Init.Response>();
         }
 
         public async Task<GetStatus.Response> GetStatus()
         {
             var req = new GetStatus.Request();
-            await Port.WriteDataAsync(req.Serialize());
+            await Port.WriteDataAsync(req.Serialize(), _cancelToken);
             await ReadAckWriteEnq();
-            while (true)
-            {
-                var res = GetObject<GetStatus.Response>(await Port.ReadDataAsync());
-                if (res == null)
-                    return null;
-                if (res.S != ReaderConstants.ES.ExecutingCommand)
-                    return res;
-                await Port.WriteEnqAsync();
-            }
+            return await AwaitResponse<GetStatus.Response>();
         }
 
         public async Task<GetVersion.Response> GetVersion()
         {
             var req = new GetVersion.Request();
-            await Port.WriteDataAsync(req.Serialize());
+            await Port.WriteDataAsync(req.Serialize(), _cancelToken);
             await ReadAckWriteEnq();
-            while (true)
-            {
-                var res = GetObject<GetVersion.Response>(await Port.ReadDataAsync());
-                if (res == null)
-                    return null;
-                if (res.S != ReaderConstants.ES.ExecutingCommand)
-                    return res;
-                await Port.WriteEnqAsync();
-            }
+            return await AwaitResponse<GetVersion.Response>();
         }
 
         public async Task<Read.Response> Read(Read.EMode mode, bool parity, Read.ETrack track)
@@ -89,17 +67,9 @@ namespace MT3CardTools.Src.CardTools.ReaderNew
                 Parity = parity,
                 Track = track
             };
-            await Port.WriteDataAsync(req.Serialize());
+            await Port.WriteDataAsync(req.Serialize(), _cancelToken);
             await ReadAckWriteEnq();
-            while (true)
-            {
-                var res = GetObject<Read.Response>(await Port.ReadDataAsync());
-                if (res == null)
-                    return null;
-                if (res.S != ReaderConstants.ES.ExecutingCommand)
-                    return res;
-                await Port.WriteEnqAsync();
-            }
+            return await AwaitResponse<Read.Response>();
         }
 
         public async Task<Write.Response> Write(Write.EMode mode, bool parity, Write.ETrack track, byte[] data)
@@ -111,17 +81,9 @@ namespace MT3CardTools.Src.CardTools.ReaderNew
                 Track = track,
                 Data = data
             };
-            await Port.WriteDataAsync(req.Serialize());
+            await Port.WriteDataAsync(req.Serialize(), _cancelToken);
             await ReadAckWriteEnq();
-            while (true)
-            {
-                var res = GetObject<Write.Response>(await Port.ReadDataAsync());
-                if (res == null)
-                    return null;
-                if (res.S != ReaderConstants.ES.ExecutingCommand)
-                    return res;
-                await Port.WriteEnqAsync();
-            }
+            return await AwaitResponse<Write.Response>();
         }
 
         public async Task<PrintImage.Response> PrintImage(ushort nXw, ushort nYw, ushort nXp, ushort nYp, byte[] data)
@@ -137,19 +99,11 @@ namespace MT3CardTools.Src.CardTools.ReaderNew
                     SequenceCount = (byte)(data.Length / 237),
                     Data = data.Skip(i).Take(Math.Min(data.Length - i, 237)).ToArray()
                 };
-                await Port.WriteDataAsync(req.Serialize());
-                await Port.ReadAckAsync();
+                await Port.WriteDataAsync(req.Serialize(), _cancelToken);
+                await Port.ReadAckAsync(_cancelToken);
             }
-            await Port.WriteEnqAsync();
-            while (true)
-            {
-                var res = GetObject<PrintImage.Response>(await Port.ReadDataAsync());
-                if (res == null)
-                    return null;
-                if (res.S != ReaderConstants.ES.ExecutingCommand)
-                    return res;
-                await Port.WriteEnqAsync();
-            }
+            await Port.WriteEnqAsync(_cancelToken);
+            return await AwaitResponse<PrintImage.Response>();
         }
 
         public async Task<GetCard.Response> GetCard(bool dispense)
@@ -158,78 +112,72 @@ namespace MT3CardTools.Src.CardTools.ReaderNew
             {
                 Dispense = dispense
             };
-            await Port.WriteDataAsync(req.Serialize());
+            await Port.WriteDataAsync(req.Serialize(), _cancelToken);
             await ReadAckWriteEnq();
-            while (true)
-            {
-                var res = GetObject<GetCard.Response>(await Port.ReadDataAsync());
-                if (res == null)
-                    return null;
-                if (res.S != ReaderConstants.ES.ExecutingCommand)
-                    return res;
-                await Port.WriteEnqAsync();
-            }
+            return await AwaitResponse<GetCard.Response>();
         }
 
         public async Task<Eject.Response> Eject()
         {
             var req = new Eject.Request();
-            await Port.WriteDataAsync(req.Serialize());
+            await Port.WriteDataAsync(req.Serialize(), _cancelToken);
             await ReadAckWriteEnq();
-            while (true)
-            {
-                var res = GetObject<Eject.Response>(await Port.ReadDataAsync());
-                if (res == null)
-                    return null;
-                if (res.S != ReaderConstants.ES.ExecutingCommand)
-                    return res;
-                await Port.WriteEnqAsync();
-            }
+            return await AwaitResponse<Eject.Response>();
         }
 
         public async Task<Cancel.Response> Cancel()
         {
             var req = new Cancel.Request();
-            await Port.WriteDataAsync(req.Serialize());
+            await Port.WriteDataAsync(req.Serialize(), _cancelToken);
             await ReadAckWriteEnq();
+            return await AwaitResponse<Cancel.Response>();
+        }
+
+        public async Task<T> GenericEnq<T>(TimeSpan? timeout = null) where T : class, IResponse, new()
+        {
+            await Port.WriteEnqAsync(_cancelToken);
+            return await AwaitResponse<T>(timeout);
+        }
+
+        /// <summary>Max time we keep polling a command that reports "executing" before giving up.</summary>
+        public TimeSpan CommandTimeout { get; set; } = TimeSpan.FromSeconds(30);
+
+        /// <summary>
+        /// Reads responses until the reader reports something other than "executing command".
+        /// Returns null on read failure, cancellation or when the timeout elapses.
+        /// </summary>
+        private async Task<T> AwaitResponse<T>(TimeSpan? timeout = null) where T : class, IResponse, new()
+        {
+            var deadline = DateTime.UtcNow + (timeout ?? CommandTimeout);
             while (true)
             {
-                var res = GetObject<Cancel.Response>(await Port.ReadDataAsync());
+                if (_cancelToken.HasValue && _cancelToken.Value.IsCancellationRequested)
+                    return null;
+                var res = GetObject<T>(await Port.ReadDataAsync(_cancelToken));
                 if (res == null)
                     return null;
                 if (res.S != ReaderConstants.ES.ExecutingCommand)
                     return res;
-                await Port.WriteEnqAsync();
-            }
-        }
-
-        public async Task<T> GenericEnq<T>() where T : new()
-        {
-            await Port.WriteEnqAsync();
-            while (true)
-            {
-                var res = (IResponse)GetObject<T>(await Port.ReadDataAsync());
-                if (res == null)
-                    return default(T);
-                if (res.S != ReaderConstants.ES.ExecutingCommand)
-                    return (T)res;
-                await Port.WriteEnqAsync();
+                if (DateTime.UtcNow > deadline)
+                {
+                    Logging.Log.Error($"AwaitResponse: Timed out waiting for {typeof(T).FullName}");
+                    return null;
+                }
+                await Port.WriteEnqAsync(_cancelToken);
             }
         }
 
         private async Task ReadAckWriteEnq()
         {
-            await Port.ReadAckAsync();
-            await Port.WriteEnqAsync();
+            await Port.ReadAckAsync(_cancelToken);
+            await Port.WriteEnqAsync(_cancelToken);
         }
 
-        private T GetObject<T>(byte[] data) where T : new()
+        private T GetObject<T>(byte[] data) where T : class, IResponse, new()
         {
             if (data == null)
-                return default(T);
-            if (!typeof(IResponse).IsAssignableFrom(typeof(T)))
-                throw new Exception($"Attempted to get object that does not inherit IResponse!");
-            var c = (IResponse)new T();
+                return null;
+            IResponse c = new T();
             c.FromData(data);
             LastResponse = c;
             return (T)c;

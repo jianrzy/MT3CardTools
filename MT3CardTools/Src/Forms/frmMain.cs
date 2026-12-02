@@ -256,28 +256,19 @@ namespace MT3CardTools.Src.Forms
                             {
                                 using (var dst = new CardFile(dstDlg.FileName, version))
                                 {
-                                    switch (src.BaseCard.Version)
+                                    switch (Card.GetFamily(src.BaseCard.Version))
                                     {
-                                        case Card.EVersion.v337_EXP:
-                                        case Card.EVersion.v337_EXP_LOC_TEST:
-                                        case Card.EVersion.v337_JPN:
-                                        case Card.EVersion.v337_JPN_LOC_TEST:
+                                        case Card.ECardFamily.V337:
                                             dst.BaseCard.SetObject(src.BaseCard.GetObject<Card_v337>());
                                             break;
-                                        case Card.EVersion.v363_EXP:
-                                        case Card.EVersion.v363_JPN:
-                                        case Card.EVersion.v363_EXP_LOC_TEST_A:
-                                        case Card.EVersion.v363_JPN_LOC_TEST_A:
-                                        case Card.EVersion.v363_EXP_LOC_TEST_B:
-                                        case Card.EVersion.v363_JPN_LOC_TEST_B:
+                                        case Card.ECardFamily.V363:
                                             dst.BaseCard.SetObject(src.BaseCard.GetObject<Card_v363>());
                                             break;
-                                        case Card.EVersion.v386_EXP:
-                                        case Card.EVersion.v386_JPN:
+                                        case Card.ECardFamily.V386:
                                             dst.BaseCard.SetObject(src.BaseCard.GetObject<Card_v386>());
                                             break;
                                         default:
-                                            Msg.Error($"Unsupported card version {((ushort)src.BaseCard.Version).ToString("X2")}!");
+                                            Msg.Error($"Unsupported card version {((ushort)src.BaseCard.Version).ToString("X4")}!");
                                             return;
                                     }
                                     dst.Save();

@@ -1,0 +1,23 @@
+name: build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: microsoft/setup-msbuild@v2
+
+      # The WinForms app is an old-style .NET Framework project, so it has to be
+      # built with MSBuild (not `dotnet build`). -restore also restores the
+      # PackageReferences of the SDK-style test project.
+      - name: Build
+        run: msbuild MT3CardTools.sln -restore -p:Configuration=Release
+
+      # Don't rebuild: `dotnet test` would try to build the WinForms project itself.
+      - name: Test
+        run: dotnet test MT3CardTools.Tests/MT3CardTools.Tests.csproj --configuration Release --no-build

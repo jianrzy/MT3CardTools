@@ -44,8 +44,13 @@ namespace MT3CardTools.Src.Forms
                 ? Directory.GetFiles(@"\\.\pipe\").Select(s => s.Replace(@"\\.\pipe\", "")).ToArray() : SerialPort.GetPortNames());
             if (cmbComPort.Items.Contains(Properties.Settings.Default.CardReader_LastPort))
                 cmbComPort.SelectedItem = Properties.Settings.Default.CardReader_LastPort;
-            else
+            else if (cmbComPort.Items.Count > 0)
                 cmbComPort.SelectedIndex = 0;
+            else
+            {
+                btnConnect.Enabled = false;
+                Msg.Warning("No serial ports (or pipes) were found. Connect a reader and reopen this window.");
+            }
 
             WaitMessage = new frmCardReaderInterfaceWait();
             WaitMessage.ParentWindow = this;
@@ -58,6 +63,7 @@ namespace MT3CardTools.Src.Forms
         {
             var portName = cmbComPort.Text;
             btnConnect.Enabled = false;
+            var resetAttempts = 0;
             if (Reader == null)
             {
                 Reader = new ReaderConnection(portName, Properties.Settings.Default.CardReader_UsePipes ? SerialConnection.EPortType.Pipe : SerialConnection.EPortType.COM
@@ -94,7 +100,7 @@ namespace MT3CardTools.Src.Forms
                             return;
                         }
                     }
-                    else if (result == null || result.S == ReaderConstants.ES.ExecutingCommand || result.IsError)
+                    else if ((result == null || result.S == ReaderConstants.ES.ExecutingCommand || result.IsError) && resetAttempts++ < 3)
                     {
                         WaitMessage.Show("WAIT! Resetting...");
                         await Reader.Cancel();
@@ -107,7 +113,8 @@ namespace MT3CardTools.Src.Forms
                     Reader = null;
                     return;
                 }
-                Msg.Error($"The specified serial port does not exist!");
+                Msg.Error($"Could not open the specified port!" +
+                    (Reader.Port.LastError != null ? $"\r\n\r\n{Reader.Port.LastError.Message}" : ""));
                 Reader.Dispose();
                 Reader = null;
             }
@@ -128,8 +135,15 @@ namespace MT3CardTools.Src.Forms
 
         private async void btnReadCard_Click(object sender, EventArgs e)
         {
+            if (Reader == null)
+                return;
             WaitMessage.Show("Insert a card into the reader");
-            await AwaitCardInsert();
+            if (!await AwaitCardInsert())
+            {
+                WaitMessage.Hide();
+                Msg.Warning("No card was inserted in time. Reading was cancelled.");
+                return;
+            }
             WaitMessage.Show("WAIT! Reading...");
             var data = await Reader.Read(Read.EMode.Full, false, Read.ETrack.TrackAll);
             WaitMessage.Hide();
@@ -170,6 +184,11 @@ namespace MT3CardTools.Src.Forms
                 {
                     using (var src = new CardFile(dlg.FileName))
                     {
+                        if (src.BaseCard.RawData == null || src.BaseCard.RawData.Length != Card.RAW_SIZE)
+                        {
+                            Msg.Error($"The card file is not {Card.RAW_SIZE} bytes. Refusing to write it to a card.");
+                            return;
+                        }
                         var writeType = EWriteCardType.FromInsert;
                         WaitMessage.Show("WAIT! Checking reader status...");
                         var readerHasCards = await Reader.GetCard(false);
@@ -195,11 +214,20 @@ namespace MT3CardTools.Src.Forms
                         if (writeType == EWriteCardType.FromInsert)
                         {
                             WaitMessage.Show("Insert a card into the reader");
-                            await AwaitCardInsert();
+                            if (!await AwaitCardInsert())
+                            {
+                                WaitMessage.Hide();
+                                Msg.Warning("No card was inserted in time. Writing was cancelled.");
+                                return;
+                            }
                         }
+                        await BackupCurrentCard();
                         WaitMessage.Show("WAIT! Writing...");
                         var result = await Reader.Write(Write.EMode.Full, false, Write.ETrack.TrackAll, src.BaseCard.RawData);
-                        if (Properties.Settings.Default.CardReader_VerifyWrite)
+                        var writeOk = result != null &&
+                            result.P == ReaderConstants.EP.NoError &&
+                            result.S == ReaderConstants.ES.JobEnd;
+                        if (writeOk && Properties.Settings.Default.CardReader_VerifyWrite)
                         {
                             WaitMessage.Show("WAIT! Reading...");
                             var readResult = await Reader.Read(Read.EMode.Full, false, Read.ETrack.TrackAll);
@@ -231,27 +259,34 @@ namespace MT3CardTools.Src.Forms
             }
         }
 
-        private async Task AwaitCardInsert()
+        const int CARD_INSERT_TIMEOUT_SECONDS = 60;
+        const int CARD_EJECT_TIMEOUT_SECONDS = 30;
+
+        /// <summary>Waits until a card is over the magnetic head. Returns false on timeout / cancel.</summary>
+        private async Task<bool> AwaitCardInsert()
         {
+            var deadline = DateTime.UtcNow.AddSeconds(CARD_INSERT_TIMEOUT_SECONDS);
             IResponse awaitCard = await Reader.Read(Read.EMode.None, false, Read.ETrack.TrackAll);
-            while (true)
+            while (DateTime.UtcNow < deadline && !CancellationTokenSource.IsCancellationRequested)
             {
                 if (awaitCard != null &&
                     awaitCard.P == ReaderConstants.EP.NoError &&
                     awaitCard.S == ReaderConstants.ES.JobEnd)
                 {
                     if (awaitCard.R == ReaderConstants.ER.CardOverMag)
-                        return;
+                        return true;
                 }
                 await Task.Delay(10);
                 awaitCard = await Reader.GenericEnq<Read.Response>();
             }
+            return false;
         }
 
         private async Task AwaitCardEject()
         {
+            var deadline = DateTime.UtcNow.AddSeconds(CARD_EJECT_TIMEOUT_SECONDS);
             IResponse awaitCard = await Reader.Eject();
-            while (true)
+            while (DateTime.UtcNow < deadline && !CancellationTokenSource.IsCancellationRequested)
             {
                 if (awaitCard != null &&
                     awaitCard.P == ReaderConstants.EP.NoError &&
@@ -264,6 +299,31 @@ namespace MT3CardTools.Src.Forms
                 }
                 await Task.Delay(10);
                 awaitCard = await Reader.GenericEnq<Eject.Response>();
+            }
+            Msg.Warning("The reader did not confirm the card was removed.");
+        }
+
+        /// <summary>
+        /// Best effort: dumps whatever is on the inserted card to a Backups folder before it is overwritten.
+        /// Blank / unreadable cards are simply skipped.
+        /// </summary>
+        private async Task BackupCurrentCard()
+        {
+            try
+            {
+                WaitMessage.Show("WAIT! Backing up current card...");
+                var old = await Reader.Read(Read.EMode.Full, false, Read.ETrack.TrackAll);
+                if (old != null && old.P == ReaderConstants.EP.NoError &&
+                    old.S == ReaderConstants.ES.JobEnd && old.Data != null && old.Data.Length == Card.RAW_SIZE)
+                {
+                    var dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Backups");
+                    Directory.CreateDirectory(dir);
+                    File.WriteAllBytes(Path.Combine(dir, $"card_{DateTime.Now:yyyyMMdd_HHmmss}.bin"), old.Data);
+                }
+            }
+            catch (Exception ex)
+            {
+                Logging.Log.Warn($"BackupCurrentCard: skipped: {ex.Message}");
             }
         }
 
@@ -281,12 +341,13 @@ namespace MT3CardTools.Src.Forms
 
         private void tmrStatus_Tick(object sender, EventArgs e)
         {
-            if (Reader.LastResponse != null)
+            if (Reader != null && Reader.LastResponse != null && ReaderVersion != null)
                 lblStatus.Text = $"{ReaderVersion.Version}\nR:{Reader.LastResponse.R},P:{Reader.LastResponse.P},S:{Reader.LastResponse.S}";
         }
 
         private void frmCardReaderInterface_FormClosing(object sender, FormClosingEventArgs e)
         {
+            CancellationTokenSource?.Cancel();
             if (Reader != null)
                 Reader.Dispose();
         }

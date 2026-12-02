@@ -121,7 +121,7 @@ namespace MT3CardTools.Src.Helpers
             {
                 Log.Debug($"WDATA: {BitConverter.ToString(buffer).Replace("-", " ")}");
 
-                await Task.Run(() => serialPort.Write(buffer, offset, count), (CancellationToken)cToken);
+                await Task.Run(() => serialPort.Write(buffer, offset, count), cToken ?? CancellationToken.None);
             }
             catch
             {
@@ -140,7 +140,7 @@ namespace MT3CardTools.Src.Helpers
             {
                 Log.Debug($"WDATA: {BitConverter.ToString(buffer).Replace("-", " ")}");
 
-                await serialPort.WriteAsync(buffer, 0, buffer.Length, (CancellationToken)cToken);
+                await serialPort.WriteAsync(buffer, 0, buffer.Length, cToken ?? CancellationToken.None);
             }
             catch
             {

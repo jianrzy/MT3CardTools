@@ -285,5 +285,17 @@ namespace MT3CardTools.Properties {
                 this["CardEditor_ShowCourseNames"] = value;
             }
         }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("True")]
+        public bool CardEditor_BackupOnSave {
+            get {
+                return ((bool)(this["CardEditor_BackupOnSave"]));
+            }
+            set {
+                this["CardEditor_BackupOnSave"] = value;
+            }
+        }
     }
 }

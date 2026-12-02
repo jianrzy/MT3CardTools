@@ -257,7 +257,13 @@ namespace MT3CardTools.Src.Helpers
         private int openForms;
         public MultiFormContext(params Form[] forms)
         {
-            openForms = forms.Length;
+            openForms = forms.Count(f => f != null);
+            if (openForms == 0)
+            {
+                // Nothing could be opened (bad card / missing keys): don't leave a headless process running.
+                System.Windows.Forms.Application.Exit();
+                return;
+            }
 
             foreach (var form in forms)
             {

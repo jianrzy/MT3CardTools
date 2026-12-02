@@ -58,7 +58,8 @@ namespace MT3CardTools.Src.Forms
             var collection = new AutoCompleteStringCollection();
             collection.AddRange(titles);
             ctxTitle.AutoCompleteCustomSource = collection;
-            ctxTitle.Text = titles[v386Card.Data_2.Title];
+            // corrupt cards may hold an out-of-range title id
+            ctxTitle.Text = v386Card.Data_2.Title < titles.Length ? titles[v386Card.Data_2.Title] : string.Empty;
         }
 
         private void saveCardToolStripMenuItem_Click(object sender, EventArgs e)

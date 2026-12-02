@@ -32,44 +32,54 @@ namespace MT3CardTools.Src.CardTools
 
         public CardFile(string fileName)
         {
-            AddFileToRecents(fileName);
             CardType = DetermineCardType(ref fileName);
             FileName = fileName;
-            using (var ms = new MemoryStream())
-            using (var bw = new BinaryWriter(ms))
+            try
             {
-                switch (CardType)
+                using (var ms = new MemoryStream())
+                using (var bw = new BinaryWriter(ms))
                 {
-                    case ECardType.SingleFile:
-                        if (!File.Exists(FileName))
-                            throw new Exception($"Card does not exist at path {FileName}");
-                        bw.Write(File.ReadAllBytes(FileName));
-                        CardLocks.Add(File.OpenRead(fileName));
-                        break;
-                    case ECardType.TrackSplit:
-                        for (int i=0; i<3; i++)
-                        {
-                            var trackFileName = $"{FileName}.track_{i}";
-                            if (!File.Exists(trackFileName))
-                                throw new Exception($"Card track does not exist at path {trackFileName}");
-                            bw.Write(File.ReadAllBytes(trackFileName));
-                            CardLocks.Add(File.OpenRead(trackFileName));
-                        }
-                        break;
-                    default:
-                        throw new Exception($"Unknown ECardType {CardType}");
-                }
-                bw.Flush();
-                BaseCard = new Card(ms.ToArray());
-                BaseCard.Read();
-                if (!BaseCard.HasCorrectMac)
-                    Msg.Warning("This card has an incorrect MAC! Data may have been corrupted or damaged.");
-                else
-                {
-                    if (!BaseCard.HasCorrectSum)
-                        Msg.Warning("This card has an incorrect checksum! Data may have been corrupted or damaged.");
+                    switch (CardType)
+                    {
+                        case ECardType.SingleFile:
+                            if (!File.Exists(FileName))
+                                throw new FileNotFoundException($"Card does not exist at path {FileName}");
+                            bw.Write(File.ReadAllBytes(FileName));
+                            CardLocks.Add(File.OpenRead(FileName));
+                            break;
+                        case ECardType.TrackSplit:
+                            for (int i = 0; i < 3; i++)
+                            {
+                                var trackFileName = $"{FileName}.track_{i}";
+                                if (!File.Exists(trackFileName))
+                                    throw new FileNotFoundException($"Card track does not exist at path {trackFileName}");
+                                bw.Write(File.ReadAllBytes(trackFileName));
+                                CardLocks.Add(File.OpenRead(trackFileName));
+                            }
+                            break;
+                        default:
+                            throw new Exception($"Unknown ECardType {CardType}");
+                    }
+                    bw.Flush();
+                    BaseCard = new Card(ms.ToArray());
+                    BaseCard.Read();
+                    if (!BaseCard.HasCorrectMac)
+                        Msg.Warning("This card has an incorrect MAC! Data may have been corrupted or damaged.");
+                    else
+                    {
+                        if (!BaseCard.HasCorrectSum)
+                            Msg.Warning("This card has an incorrect checksum! Data may have been corrupted or damaged.");
+                    }
                 }
             }
+            catch
+            {
+                // Don't leave half-opened files locked when construction fails.
+                UnlockAllCards();
+                throw;
+            }
+            // Only remember cards that actually loaded.
+            AddFileToRecents(fileName);
         }
 
         public CardFile(string fileName, Card.EVersion version)
@@ -90,19 +100,37 @@ namespace MT3CardTools.Src.CardTools
 
         public void Save() => Save(FileName);
 
+        /// <summary>Car id stored in the card, read with the layout matching its version (null if unsupported).</summary>
+        public byte? GetCarId()
+        {
+            switch (Card.GetFamily(BaseCard.Version))
+            {
+                case Card.ECardFamily.V337: return BaseCard.GetObject<Card_v337>().Data_2.Car;
+                case Card.ECardFamily.V363: return BaseCard.GetObject<Card_v363>().Data_2.Car;
+                case Card.ECardFamily.V386: return BaseCard.GetObject<Card_v386>().Data_2.Car;
+                default: return null;
+            }
+        }
+
         public void Save(string fileName)
         {
             if (!Properties.Settings.Default.CardEditor_HideUnsupportedCarsWarning &&
-                BaseCard.GetObject<Card_v337>().Data_2.Car < 15 && Enum.GetName(typeof(Card.EVersion), BaseCard.Version).Split('_')[1] != "JPN")
-                Msg.Warning("The selected car will cause the card to not work unless your game is modified to both allow cards with this car and you have restored the required files!\r\n\r\n" +
-                     "This card likely will not load.");
+                !Card.IsJapanese(BaseCard.Version))
+            {
+                var car = GetCarId();
+                if (car.HasValue && car.Value < 15)
+                    Msg.Warning("The selected car will cause the card to not work unless your game is modified to both allow cards with this car and you have restored the required files!\r\n\r\n" +
+                         "This card likely will not load.");
+            }
             fileName = fileName.Replace(".track_0", "");
             BaseCard.Write();
+            if (BaseCard.RawData == null || BaseCard.RawData.Length != Card.RAW_SIZE)
+                throw new InvalidDataException($"Refusing to save: card data is {BaseCard.RawData?.Length ?? 0} bytes, expected {Card.RAW_SIZE}.");
             UnlockAllCards();
             switch (CardType)
             {
                 case ECardType.SingleFile:
-                    File.WriteAllBytes(fileName, BaseCard.RawData);
+                    SafeWrite(fileName, BaseCard.RawData);
                     CardLocks.Add(File.OpenRead(fileName));
                     break;
                 case ECardType.TrackSplit:
@@ -112,13 +140,39 @@ namespace MT3CardTools.Src.CardTools
                         for (int i = 0; i < 3; i++)
                         {
                             var trackFileName = $"{fileName}.track_{i}";
-                            File.WriteAllBytes(trackFileName, br.ReadBytes(TRACK_SIZE));
+                            SafeWrite(trackFileName, br.ReadBytes(TRACK_SIZE));
                             CardLocks.Add(File.OpenRead(trackFileName));
                         }
                     }
                     break;
                 default:
                     throw new Exception($"Unknown ECardType {CardType}");
+            }
+        }
+
+        /// <summary>
+        /// Writes via a temp file so a crash mid-write cannot corrupt the card, and keeps the previous
+        /// version as "&lt;file&gt;.bak" (only if the option is enabled, default on).
+        /// </summary>
+        static void SafeWrite(string path, byte[] data)
+        {
+            var tmp = path + ".tmp";
+            File.WriteAllBytes(tmp, data);
+            if (File.Exists(path))
+            {
+                if (BackupEnabled)
+                    File.Copy(path, path + ".bak", true);
+                File.Delete(path);
+            }
+            File.Move(tmp, path);
+        }
+
+        static bool BackupEnabled
+        {
+            get
+            {
+                try { return Properties.Settings.Default.CardEditor_BackupOnSave; }
+                catch { return true; }
             }
         }
 
@@ -138,6 +192,8 @@ namespace MT3CardTools.Src.CardTools
 
         void AddFileToRecents(string fileName)
         {
+            if (Properties.Settings.Default.RecentCards == null)
+                Properties.Settings.Default.RecentCards = new System.Collections.Specialized.StringCollection();
             if (Properties.Settings.Default.RecentCards.Contains(fileName))
                 Properties.Settings.Default.RecentCards.Remove(fileName);
             Properties.Settings.Default.RecentCards.Insert(0, fileName);

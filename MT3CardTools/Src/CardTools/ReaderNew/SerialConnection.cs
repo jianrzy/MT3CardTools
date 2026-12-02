@@ -28,6 +28,7 @@ namespace MT3CardTools.Src.CardTools.ReaderNew
         public string PortName { get; }
         public EPortType PortType { get; }
         public bool IsOpen { get; protected set; }
+        public Exception LastError { get; protected set; }
         private SerialPort Port { get; }
         private NamedPipeClientStream Pipe { get; }
 
@@ -76,23 +77,36 @@ namespace MT3CardTools.Src.CardTools.ReaderNew
                 Log.Info($"Open: Port opened!");
                 IsOpen = true;
             }
-            catch
+            catch (Exception ex)
             {
-                Log.Error($"Open: Timeout");
+                Log.Error($"Open: Failed to open {PortName}: {ex.GetType().Name}: {ex.Message}");
+                LastError = ex;
             }
         }
         public void Open() => OpenAsync().GetAwaiter().GetResult();
 
-        public async Task ReadAckAsync()
+        // Max number of unexpected bytes we skip while waiting for a marker before giving up.
+        const int MAX_JUNK_BYTES = 512;
+
+        public async Task ReadAckAsync(CancellationToken? cToken = null)
         {
             if (!IsOpen)
                 return;
-            var mark = await ReadByteAsync();
-            if (mark == 0xFF)
-                return;
-            else if (mark != ReaderConstants.ACK)
-                await ReadAckAsync();   //Could this cause a stack overflow?
-            Log.Info($"ReadAck: Got!");
+            for (int junk = 0; junk < MAX_JUNK_BYTES; junk++)
+            {
+                var mark = await ReadByteAsync(cToken);
+                if (mark == null || mark == 0xFF)  // timeout / closed
+                {
+                    Log.Warn("ReadAck: No ACK received (timeout)");
+                    return;
+                }
+                if (mark == ReaderConstants.ACK)
+                {
+                    Log.Info($"ReadAck: Got!");
+                    return;
+                }
+            }
+            Log.Error("ReadAck: Too many unexpected bytes, giving up");
         }
         public void ReadAck() => ReadAckAsync().GetAwaiter().GetResult();
 
@@ -100,11 +114,21 @@ namespace MT3CardTools.Src.CardTools.ReaderNew
         {
             if (!IsOpen)
                 return null;
-            var mark = await ReadByteAsync(cToken);
-            if (mark == null || mark == 0xFF)
+            byte? mark = null;
+            for (int junk = 0; junk < MAX_JUNK_BYTES; junk++)
+            {
+                mark = await ReadByteAsync(cToken);
+                if (mark == null || mark == 0xFF)
+                    return null;
+                if (mark == ReaderConstants.STX)
+                    break;
+                mark = null;  // not a frame start, keep scanning
+            }
+            if (mark == null)
+            {
+                Log.Error("ReadData: Too many bytes without STX, giving up");
                 return null;
-            else if (mark != ReaderConstants.STX)
-                return await ReadDataAsync(cToken);   //Could this cause a stack overflow?
+            }
 
             var payloadSize = await ReadByteAsync(cToken);
             if (payloadSize == null)

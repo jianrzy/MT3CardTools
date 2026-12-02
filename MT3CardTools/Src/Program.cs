@@ -36,40 +36,62 @@ namespace MT3CardTools.Src
                 AppDomain.CurrentDomain.UnhandledException += new UnhandledExceptionEventHandler(CurrentDomain_UnhandledException);
             }
 
+            if (args.Contains("-log"))
+                Log.LogToFile = true;
+
+            // Command line tools that don't need any UI
+            if (args.Length > 1 && (args[1] == "-fix" || args[1] == "-diff"))
+            {
+                Environment.ExitCode = Cli.Run(args.Skip(1).ToArray());
+                return;
+            }
+
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Log.Info($"Main: argc:{args.Length},argv:{string.Join(" ", args)}");
-            // TODO: Improve the below
-            if (args.Length < 2 || (args.Length == 2 && (args[1] == "-log" || args[1] == "-console")))
+
+            var rest = args.Skip(1).ToList();
+            rest.RemoveAll(a => a == "-log");  // already handled above
+            if (rest.RemoveAll(a => a == "-console") > 0 && !Debugger.IsAttached)
+                Log.Warn("Main: -console unimplemented!");  // TODO
+
+            if (rest.Count == 0)
             {
-                if (args.Length > 1)
-                {
-                    if (args[1] == "-log")
-                        Log.LogToFile = true;
-                    if (args[1] == "-console" && !Debugger.IsAttached)
-                        Log.Warn("Main: -console unimplemented!");  // TODO
-                }
                 Application.Run(new frmMain());
+                return;
             }
-            else
+
+            var forms = new List<Form>();
+            foreach (var arg in rest)
             {
-                List<Form> forms = new List<Form>();
-                for (int i=1; i<args.Length; i++)
+                Form frm = null;
+                if (arg.StartsWith("-"))
                 {
-                    if (args[i].StartsWith("-"))
+                    switch (arg)
                     {
-                        if (args[i] == "-reader")
-                            forms.Add(new frmCardReaderInterface());
-                        if (args[i] == "-generator")
-                            forms.Add(new frmCardGenerator());
-                        if (args[i] == "-keyextract")
-                            forms.Add(new frmKeyExtractor());
+                        case "-reader": frm = new frmCardReaderInterface(); break;
+                        case "-generator": frm = new frmCardGenerator(); break;
+                        case "-keyextract": frm = new frmKeyExtractor(); break;
+                        default:
+                            Log.Warn($"Main: Unknown option {arg} ignored");
+                            break;
                     }
-                    else if (File.Exists(args[i]))
-                        forms.Add(CardWindows.CreateCardWindow(args[i]));
                 }
-                Application.Run(new MultiFormContext(forms.ToArray()));
+                else if (File.Exists(arg))
+                    frm = CardWindows.CreateCardWindow(arg);  // null when the card can't be opened
+                else
+                    Log.Warn($"Main: File not found: {arg}");
+                if (frm != null)
+                    forms.Add(frm);
             }
+            if (forms.Count == 0)
+            {
+                Msg.Error("Nothing to open.\r\n\r\nUsage: MT3CardTools [-log] [-reader] [-generator] [-keyextract] [card files...]\r\n" +
+                          "       MT3CardTools -fix <card> <output>\r\n" +
+                          "       MT3CardTools -diff <cardA> <cardB>");
+                return;
+            }
+            Application.Run(new MultiFormContext(forms.ToArray()));
         }
 
         static void HandleException(Exception e)

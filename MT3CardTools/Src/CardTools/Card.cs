@@ -19,6 +19,9 @@ namespace MT3CardTools.Src.CardTools
         const int MAC_CHECK_SIZE = 197;
         const int SUM_CHECK_SIZE = 205;
 
+        /// <summary>Total size of a raw card dump: 2 + 8 + 56 + 3 + 8 + 120 + 8 + 2.</summary>
+        public const int RAW_SIZE = 207;
+
         const int DATA2_CRYPT_OFFSET = 19;
         const int MAC_SIGN_OFFSET = 15;
 
@@ -40,6 +43,43 @@ namespace MT3CardTools.Src.CardTools
             v386_EXP = 0xE71F,
             v386_JPN = 0x1D2B
         }
+
+        public enum ECardFamily
+        {
+            Unsupported,
+            V337,
+            V363,
+            V386
+        }
+
+        /// <summary>Maps a card version to the data layout used by its editor.</summary>
+        public static ECardFamily GetFamily(EVersion version)
+        {
+            switch (version)
+            {
+                case EVersion.v337_EXP:
+                case EVersion.v337_JPN:
+                case EVersion.v337_EXP_LOC_TEST:
+                case EVersion.v337_JPN_LOC_TEST:
+                    return ECardFamily.V337;
+                case EVersion.v363_EXP:
+                case EVersion.v363_JPN:
+                case EVersion.v363_EXP_LOC_TEST_A:
+                case EVersion.v363_JPN_LOC_TEST_A:
+                case EVersion.v363_EXP_LOC_TEST_B:
+                case EVersion.v363_JPN_LOC_TEST_B:
+                    return ECardFamily.V363;
+                case EVersion.v386_EXP:
+                case EVersion.v386_JPN:
+                    return ECardFamily.V386;
+                default:
+                    return ECardFamily.Unsupported;
+            }
+        }
+
+        /// <summary>True for any *_JPN version.</summary>
+        public static bool IsJapanese(EVersion version) =>
+            version.ToString().EndsWith("_JPN") || version.ToString().Contains("_JPN_");
 
         public byte[] Data1Key { get; } = Convert.FromBase64String(Properties.Settings.Default.Data1Key);
         public byte[] Data2KeyTable { get; } = Convert.FromBase64String(Properties.Settings.Default.Data2KeyTable);
@@ -80,6 +120,9 @@ namespace MT3CardTools.Src.CardTools
 
         public void Read()
         {
+            if (RawData == null || RawData.Length != RAW_SIZE)
+                throw new InvalidDataException(
+                    $"Card data must be exactly {RAW_SIZE} bytes, but got {(RawData == null ? 0 : RawData.Length)}. This is not a valid card dump.");
             using (var ms = new MemoryStream(RawData))
             using (var br = new BinaryReader(ms))
             {
