@@ -77,6 +77,16 @@ namespace MT3CardTools.Src.CardTools
             }
         }
 
+        /// <summary>Checks the CRC-16 stored in the last two bytes of a 207 byte card. Needs no keys.</summary>
+        public static bool HasValidChecksum(byte[] raw)
+        {
+            if (raw == null || raw.Length != RAW_SIZE)
+                return false;
+            var body = new byte[SUM_CHECK_SIZE];
+            Array.Copy(raw, body, SUM_CHECK_SIZE);
+            return NamSum.Calculate(body) == BitConverter.ToUInt16(raw, SUM_CHECK_SIZE);
+        }
+
         /// <summary>True for any *_JPN version.</summary>
         public static bool IsJapanese(EVersion version) =>
             version.ToString().EndsWith("_JPN") || version.ToString().Contains("_JPN_");

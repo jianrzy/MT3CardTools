@@ -213,16 +213,81 @@ namespace MT3CardTools.Src.CardTools
 
         public void Close() => UnlockAllCards();
 
+        /// <summary>
+        /// Reads the 207 card bytes from a .bin, a set of split track files or a text .RAW dump.
+        /// Needs no encryption keys and changes nothing about the data.
+        /// </summary>
+        public static byte[] ReadCardBytes(string fileName)
+        {
+            if (RawCardDump.IsRawFile(fileName))
+                return RawCardDump.Decode(File.ReadAllBytes(fileName));
+
+            byte[] data;
+            if (DetermineCardType(ref fileName) == ECardType.TrackSplit)
+            {
+                using (var ms = new MemoryStream())
+                {
+                    for (int i = 0; i < 3; i++)
+                    {
+                        var trackFileName = $"{fileName}.track_{i}";
+                        if (!File.Exists(trackFileName))
+                            throw new FileNotFoundException($"Card track does not exist at path {trackFileName}");
+                        var track = File.ReadAllBytes(trackFileName);
+                        if (track.Length != TRACK_SIZE)
+                            throw new InvalidDataException($"Track file {trackFileName} must be {TRACK_SIZE} bytes, but is {track.Length}.");
+                        ms.Write(track, 0, track.Length);
+                    }
+                    data = ms.ToArray();
+                }
+            }
+            else
+            {
+                if (!File.Exists(fileName))
+                    throw new FileNotFoundException($"Card does not exist at path {fileName}");
+                data = File.ReadAllBytes(fileName);
+            }
+            if (data.Length != Card.RAW_SIZE)
+                throw new InvalidDataException($"Card data must be exactly {Card.RAW_SIZE} bytes, but got {data.Length}.");
+            return data;
+        }
+
+        /// <summary>
+        /// Writes 207 card bytes as a single file, or as three track files when the name contains ".track_".
+        /// Uses the same safe write (temp file, optional .bak) as saving a card.
+        /// </summary>
+        public static void WriteCardBytes(string fileName, byte[] data)
+        {
+            if (data == null || data.Length != Card.RAW_SIZE)
+                throw new InvalidDataException($"Card data must be exactly {Card.RAW_SIZE} bytes, but got {(data == null ? 0 : data.Length)}.");
+            if (DetermineCardType(ref fileName) == ECardType.TrackSplit)
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    var track = new byte[TRACK_SIZE];
+                    Buffer.BlockCopy(data, i * TRACK_SIZE, track, 0, TRACK_SIZE);
+                    SafeWrite($"{fileName}.track_{i}", track);
+                }
+            }
+            else
+                SafeWrite(fileName, data);
+        }
+
         public void Dispose() => Close();
 
-        public static string GetFileDialogFilter(int defaultType)
+        /// <summary>
+        /// Builds a file dialog filter. The default type decides the first entry (0 = split tracks, 1 = single .bin);
+        /// includeRaw adds the text .RAW dumps, which can be opened and converted but never saved to.
+        /// </summary>
+        public static string GetFileDialogFilter(int defaultType, bool includeRaw = false)
         {
-            //OLD
-            //return (defaultType == 0 ? "Split card bin (*.bin.track_0)|*.bin.track_0|Card bin (*.bin)|*.bin" :
-            //    "Card bin (*.bin)|*.bin|Split card bin (*.bin.track_0)|*.bin.track_0") + (Properties.Settings.Default.CardEditor_AllowAllFiles ? "|All Files (*.*)|*.*" : "");
-            //NEW
-            return (defaultType == 0 ? "Split card bin (*.track_0)|*.track_0|Card bin (*.bin)|*.bin" :
-                "Card bin (*.bin)|*.bin|Split card bin (*.track_0)|*.track_0") + (Properties.Settings.Default.CardEditor_AllowAllFiles ? "|All Files (*.*)|*.*" : "");
+            const string bin = "Card bin (*.bin)|*.bin";
+            const string split = "Split card bin (*.track_0)|*.track_0";
+            var filter = defaultType == 0 ? split + "|" + bin : bin + "|" + split;
+            if (includeRaw)
+                filter += "|Raw card dump (*.raw)|*.raw";
+            if (Properties.Settings.Default.CardEditor_AllowAllFiles)
+                filter += "|All Files (*.*)|*.*";
+            return filter;
         }
         public static string GetFileDialogFilter() => GetFileDialogFilter(Properties.Settings.Default.CardEditor_DefaultType);
     }

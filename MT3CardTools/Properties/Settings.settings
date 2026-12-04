@@ -42,7 +42,7 @@
       <Value Profile="(Default)">False</Value>
     </Setting>
     <Setting Name="CardEditor_DefaultType" Type="System.Int32" Scope="User">
-      <Value Profile="(Default)">0</Value>
+      <Value Profile="(Default)">1</Value>
     </Setting>
     <Setting Name="CardEditor_AllowAllFiles" Type="System.Boolean" Scope="User">
       <Value Profile="(Default)">False</Value>

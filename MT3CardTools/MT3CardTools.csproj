@@ -72,6 +72,7 @@
   <ItemGroup>
     <Compile Include="Src\CardTools\Card.cs" />
     <Compile Include="Src\CardTools\CardDiff.cs" />
+    <Compile Include="Src\CardTools\RawCardDump.cs" />
     <Compile Include="Src\Cli.cs" />
     <Compile Include="Src\CardTools\CardFile.cs" />
     <Compile Include="Src\CardTools\Data\Cars_v337.cs" />

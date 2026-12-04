@@ -31,6 +31,21 @@ namespace MT3CardTools.Src.Helpers
                     "Please visit \"Tools -> Encryption key extractor\" and set up encryption keys.");
                 return null;
             }
+            if (RawCardDump.IsRawFile(fileName))
+            {
+                try
+                {
+                    fileName = RawCardDump.ImportToBin(fileName, out var created);
+                    if (created)
+                        Msg.Info($"The .RAW dump was converted to a regular card file:\r\n\r\n{fileName}\r\n\r\n" +
+                            "That file is what you edit from now on. The .RAW file itself is left untouched.");
+                }
+                catch (Exception ex)
+                {
+                    Msg.Error($"Could not convert the .RAW dump:\r\n\r\n{ex.Message}");
+                    return null;
+                }
+            }
             Form frm;
             var version = Card.PeekVersion(fileName);
             if (version == 0)

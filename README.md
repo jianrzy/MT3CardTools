@@ -4,7 +4,7 @@ Tools for working with Maximum Tune 3 cards.
 
 ## Features
 - Card data editing (v337, v363, v386 cards, EXP and JPN)
-- Card conversion between dump formats (single file / split track)
+- Card file converter between `.bin`, split-track and `.RAW` dumps (see below)
 - Card region swapping
 - Card generation
 - Card ID renewal (de-links a card from data saved on a machine)
@@ -13,6 +13,21 @@ Tools for working with Maximum Tune 3 cards.
 - Before overwriting a physical card, the current contents are dumped to a `Backups` folder (best effort)
 
 Cards of versions v307 and v322 are recognised but have no editor.
+
+## Card file formats
+| Format | Files | Open | Save / convert to |
+|---|---|---|---|
+| Single card file (default) | `card.bin`, 207 bytes | yes | yes |
+| Split tracks | `card.track_0`, `card.track_1`, `card.track_2`, 69 bytes each | yes | yes |
+| Text `.RAW` dump | `card.RAW` with `[SETUP]` and `[DATA]` sections, as found in some game dumps | yes (converted to `.bin`) | no |
+
+- `.bin` is listed first in every file dialog. You can switch back to split tracks in the editor options.
+- Opening a `.RAW` converts it to a `.bin` next to it and opens that. The `.RAW` is never modified and an existing
+  `.bin` is never overwritten (a numbered name is used when the contents differ).
+- **Tools -> Card file converter** copies the card bytes between these formats. It needs no encryption keys, does not
+  re-encrypt anything and checks the card checksum, so the card stays bit-for-bit identical.
+- A `.RAW` is only accepted when the decoded card passes its checksum, so a dump in an unknown layout is rejected
+  instead of producing garbage.
 
 ## Setup
 1. Build with Visual Studio 2019+ or `msbuild MT3CardTools.sln /p:Configuration=Release` (.NET Framework 4.7.2, Windows only).

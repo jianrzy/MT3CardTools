@@ -146,7 +146,7 @@ namespace MT3CardTools.Src.Forms
             using (var dlg = new OpenFileDialog())
             {
                 dlg.Title = "Choose card file";
-                dlg.Filter = CardFile.GetFileDialogFilter();
+                dlg.Filter = CardFile.GetFileDialogFilter(Properties.Settings.Default.CardEditor_DefaultType, true);
                 dlg.Multiselect = false;
                 if (dlg.ShowDialog() == DialogResult.OK)
                 {
@@ -232,56 +232,58 @@ namespace MT3CardTools.Src.Forms
             using (var srcDlg = new OpenFileDialog())
             using (var dstDlg = new SaveFileDialog())
             {
-                srcDlg.Title = "Load source card file";
-                srcDlg.Filter = CardFile.GetFileDialogFilter();
+                srcDlg.Title = "Load source card file (.bin, split tracks or .RAW dump)";
+                srcDlg.Filter = CardFile.GetFileDialogFilter(Properties.Settings.Default.CardEditor_DefaultType, true);
                 srcDlg.Multiselect = false;
-                dstDlg.Title = "Save dest card file";
+                dstDlg.Title = "Save converted card file";
                 dstDlg.Filter = CardFile.GetFileDialogFilter();
-                if (srcDlg.ShowDialog() == DialogResult.OK &&
-                    dstDlg.ShowDialog() == DialogResult.OK)
+                if (srcDlg.ShowDialog() != DialogResult.OK || dstDlg.ShowDialog() != DialogResult.OK)
+                    return;
+
+                // Pure format conversion: the 207 card bytes are copied as they are, so no encryption keys are
+                // needed, nothing is re-encrypted and cards with a wrong MAC can still be moved around.
+                byte[] data;
+                try
                 {
-                    var version = Card.PeekVersion(srcDlg.FileName);
-                    if (version == 0)
-                    {
-                        Msg.Error("Either the card file doesnt exist, or is in use. Please close any applications with this card open.");
-                        return;
-                    }
-                    if (Enum.IsDefined(typeof(Card.EVersion), version) &&
-                        version != Card.EVersion.v307 && version != Card.EVersion.v322_EXP && 
-                        version != Card.EVersion.v322_JPN)
-                    {
-                        using (var src = new CardFile(srcDlg.FileName))
-                        {
-                            if (src.BaseCard.HasCorrectMac && src.BaseCard.HasCorrectSum)
-                            {
-                                using (var dst = new CardFile(dstDlg.FileName, version))
-                                {
-                                    switch (Card.GetFamily(src.BaseCard.Version))
-                                    {
-                                        case Card.ECardFamily.V337:
-                                            dst.BaseCard.SetObject(src.BaseCard.GetObject<Card_v337>());
-                                            break;
-                                        case Card.ECardFamily.V363:
-                                            dst.BaseCard.SetObject(src.BaseCard.GetObject<Card_v363>());
-                                            break;
-                                        case Card.ECardFamily.V386:
-                                            dst.BaseCard.SetObject(src.BaseCard.GetObject<Card_v386>());
-                                            break;
-                                        default:
-                                            Msg.Error($"Unsupported card version {((ushort)src.BaseCard.Version).ToString("X4")}!");
-                                            return;
-                                    }
-                                    dst.Save();
-                                    Msg.Info($"Converted card successfully!");
-                                    return;
-                                }
-                            }
-                        }
-                        Msg.Error("MAC and/or Sum of source card is incorrect, conversion has been aborted!\r\nPlease load the card and verify data is valid, then save the card.");
-                        return;
-                    }
-                    Msg.Error($"Source card version {version} is not valid! Aborting");
+                    data = CardFile.ReadCardBytes(srcDlg.FileName);
                 }
+                catch (Exception ex)
+                {
+                    Msg.Error($"Could not read the source card:\r\n\r\n{ex.Message}");
+                    return;
+                }
+
+                var version = (Card.EVersion)BitConverter.ToUInt16(data, 0);
+                if (!Enum.IsDefined(typeof(Card.EVersion), version))
+                {
+                    Msg.Error($"Source card version {((ushort)version).ToString("X4")} is not valid! Aborting");
+                    return;
+                }
+                if (!Card.HasValidChecksum(data) &&
+                    Msg.Question("The checksum of the source card is incorrect, so the card may be damaged.\r\n\r\nConvert it anyway?",
+                        MessageBoxButtons.YesNo) != DialogResult.Yes)
+                    return;
+
+                var srcName = srcDlg.FileName;
+                var dstName = dstDlg.FileName;
+                var srcType = CardFile.DetermineCardType(ref srcName);
+                var dstType = CardFile.DetermineCardType(ref dstName);
+                if (srcType == dstType && string.Equals(Path.GetFullPath(srcName), Path.GetFullPath(dstName), StringComparison.OrdinalIgnoreCase))
+                {
+                    Msg.Error("The source and destination are the same file. Choose a different destination.");
+                    return;
+                }
+
+                try
+                {
+                    CardFile.WriteCardBytes(dstDlg.FileName, data);
+                }
+                catch (Exception ex)
+                {
+                    Msg.Error($"Could not write the converted card:\r\n\r\n{ex.Message}");
+                    return;
+                }
+                Msg.Info("Converted card successfully!");
             }
         }
 
